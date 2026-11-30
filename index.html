@@ -183,21 +183,28 @@
               <tr>
                 <th>Fragrance / essential oil</th>
                 <th>Type</th>
-                <th class="num" title="Relative amounts, e.g. 3 : 2 : 1">Parts</th>
-                <th class="num">% of blend</th>
                 <th class="num">Weight (<span class="unit-label">g</span>)</th>
+                <th class="num">% of blend</th>
+                <th class="num">% of oils</th>
                 <th class="num" title="Maximum skin-safe usage for soap, as % of oils, from your supplier or IFRA sheet">Max %</th>
                 <th></th>
               </tr>
             </thead>
             <tbody id="blend-body"></tbody>
+              <tfoot id="blend-foot" hidden></tfoot>
           </table>
         </div>
-        <p class="empty" id="blend-empty">No blend. Add components to split the total between several fragrances or essential oils.</p>
+        <p class="empty" id="blend-empty">No blend. Add components to list each fragrance or essential oil and its weight.</p>
         <div class="row-actions">
           <button type="button" id="btn-blend-add" class="btn ghost small">+ Add component</button>
         </div>
-        <p class="muted small">Parts are relative, e.g. lavender 3, cedarwood 2, peppermint 1. Max % is the skin-safe limit for soap (as % of oils) from your supplier's IFRA sheet; you'll be warned if a component goes over it.</p>
+        <div class="blend-scale" id="blend-scale" hidden>
+          <label for="blend-scale-pct">Scale blend to</label>
+          <input type="number" id="blend-scale-pct" step="0.1" min="0" aria-label="Target % of oils">
+          <span>% of oils</span>
+          <button type="button" id="btn-blend-scale" class="btn ghost small">Scale</button>
+        </div>
+        <p class="muted small">Enter how much of each fragrance or essential oil goes in. The blend total becomes the batch's fragrance amount. To reuse a blend in a different-size batch, scale it to a % of oils (the proportions stay the same). Max % is the skin-safe limit for soap (as % of oils) from your supplier's IFRA sheet; you'll be warned if a component goes over it.</p>
       </div>
       <div class="card notes-card">
         <h2>Notes</h2>
