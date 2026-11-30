@@ -32,7 +32,8 @@
    *   units, totalOil, inputMode ('pct'|'wt'),
    *   naohShare (0-100, % of saponification done by NaOH), naohPurity, kohPurity (percent),
    *   superfat, waterMode ('pct'|'conc'|'ratio'), waterPct, lyeConc, waterRatio,
-   *   fragrancePct,
+   *   fragrancePct (used only when there is no blend),
+   *   fragrances: [{ name, type, g (grams), max }],
    *   oils: [{ id, pct, wt }]
    * }
    * oilLookup: id -> oil record
@@ -77,18 +78,21 @@
 
     const conc = lye + water > 0 ? lye / (lye + water) * 100 : 0;
     const ratio = lye > 0 ? water / lye : 0;
-    const fragrance = oilTotal * num(state.fragrancePct) / 100;
+    // Fragrance. With a blend, the total is the sum of the component weights
+    // (stored in grams, shown in the recipe's units). Without one, it's % of oils.
+    const comps = state.fragrances || [];
+    const useBlend = comps.length > 0;
+    const gPer = G_PER[state.units] || 1;
+    const compWts = comps.map(c => Math.max(0, num(c.g)) / gPer);
+    const blendTotal = compWts.reduce((a, b) => a + b, 0);
+    const fragrance = useBlend ? blendTotal : oilTotal * num(state.fragrancePct) / 100;
+    const fragPct = oilTotal > 0 ? fragrance / oilTotal * 100 : (useBlend ? 0 : num(state.fragrancePct));
     const batch = oilTotal + lye + water + fragrance;
-
-    // Fragrance blend: split the total fragrance by relative parts.
-    const comps = (state.fragrances || []);
-    const totalParts = comps.reduce((a, c) => a + Math.max(0, num(c.parts)), 0);
-    const blend = comps.map(c => {
-      const parts = Math.max(0, num(c.parts));
-      const share = totalParts > 0 ? parts / totalParts : 0;
-      const wt = fragrance * share;
+    const blend = comps.map((c, i) => {
+      const wt = compWts[i];
       return {
-        name: c.name || "", type: c.type || "EO", parts, share, wt,
+        name: c.name || "", type: c.type || "EO", wt,
+        share: blendTotal > 0 ? wt / blendTotal : 0,
         pctOils: oilTotal > 0 ? wt / oilTotal * 100 : 0,
         max: c.max === "" || c.max == null ? null : num(c.max)
       };
@@ -105,7 +109,7 @@
     }
     const q = qualitiesFromFA(fa, iod, ins);
 
-    return { rows, sumPct, oilTotal, naoh, koh, lye, water, conc, ratio, fragrance, batch, fa, q, share, blend, totalParts };
+    return { rows, sumPct, oilTotal, naoh, koh, lye, water, conc, ratio, fragrance, fragPct, useBlend, batch, fa, q, share, blend };
   }
 
   function qualitiesFromFA(fa, iod, ins) {
@@ -163,17 +167,16 @@
     if (res.share > 0 && res.share < 1) add("info", `Dual lye: ${fmt(res.share * 100, 0)}% NaOH / ${fmt((1 - res.share) * 100, 0)}% KOH. Dissolve each lye separately, or together in the full water amount.`);
     if (res.share === 0) add("info", "KOH only: this makes a soft paste for liquid soap. The bar-soap quality ranges below don't apply.");
 
-    if (num(state.fragrancePct) > 6) add("warn", `Fragrance at ${fmt(num(state.fragrancePct), 1)}% of oils is high. Check your supplier's IFRA maximum for skin-safe use.`);
+    if (res.fragPct > 6) add("warn", `Fragrance at ${fmt(res.fragPct, 1)}% of oils is high. Check your supplier's IFRA maximum for skin-safe use.`);
 
     if (res.blend && res.blend.length) {
-      if (res.totalParts <= 0) add("warn", "The fragrance blend has no parts entered, so it can't be split. Enter relative parts for each component.");
-      if (num(state.fragrancePct) <= 0) add("warn", "The fragrance blend has components but the total fragrance is 0% of oils.");
+      if (res.fragrance <= 0) add("warn", "The fragrance blend has no weights entered yet. Enter how much of each component goes in.");
       for (const c of res.blend) {
         const label = c.name.trim() || "Unnamed component";
         if (c.max != null && c.max > 0 && c.pctOils > c.max + 1e-9)
-          add("danger", `${label} is ${fmt(c.pctOils, 2)}% of oils, above its ${fmt(c.max, 2)}% maximum. Lower its parts or the total fragrance.`);
+          add("danger", `${label} is ${fmt(c.pctOils, 2)}% of oils, above its ${fmt(c.max, 2)}% maximum. Lower its weight.`);
       }
-      const noMax = res.blend.filter(c => c.parts > 0 && (c.max == null || c.max <= 0)).length;
+      const noMax = res.blend.filter(c => c.wt > 0 && (c.max == null || c.max <= 0)).length;
       if (noMax) add("info", `${noMax} blend component${noMax > 1 ? "s have" : " has"} no max % entered. Add the skin-safe limit from the supplier's IFRA sheet to check it.`);
     }
 

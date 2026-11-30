@@ -115,7 +115,7 @@
       state.oils.forEach(r => { r.wt = +(C.num(r.wt) * f).toFixed(4); });
       state.units = to;
       $("#total-oil").value = state.totalOil;
-      syncModeUI(); renderRecipe(); changed();
+      syncModeUI(); renderRecipe(); renderBlend(); changed();
     });
     $("#input-mode").addEventListener("change", e => {
       const mode = e.target.value;
@@ -269,8 +269,32 @@
   }
 
   // ---------- fragrance blend ----------
+  // Components are stored by weight in grams (c.g) and shown in the recipe's units.
+  // When the blend has components, the total fragrance is the sum of their weights.
+
+  function oilTotalGrams(st) {
+    const tot = st.inputMode === "wt" ? (st.oils || []).reduce((a, r) => a + C.num(r.wt), 0) : C.num(st.totalOil);
+    return C.toGrams(tot, st.units || "g");
+  }
+
+  // Normalize blend components. Older recipes/blends stored relative "parts";
+  // those are converted to grams using the fragrance % and oil weight they were made with.
+  function normFrags(list, st, pctOverride) {
+    list = list || [];
+    const legacy = list.some(c => c && c.g == null && c.parts != null);
+    const sumParts = list.reduce((a, c) => a + Math.max(0, C.num(c.parts)), 0);
+    const totalG = oilTotalGrams(st) * C.num(pctOverride != null ? pctOverride : st.fragrancePct) / 100;
+    return list.map(c => ({
+      name: String(c.name || ""),
+      type: c.type === "FO" ? "FO" : "EO",
+      g: legacy && c.g == null ? (sumParts > 0 ? +(totalG * Math.max(0, C.num(c.parts)) / sumParts).toFixed(3) : 0) : Math.max(0, C.num(c.g)),
+      max: c.max === "" || c.max == null ? null : C.num(c.max)
+    }));
+  }
+
   function renderBlend() {
     const body = $("#blend-body");
+    const u = state.units;
     body.innerHTML = state.fragrances.map((c, i) => `
       <tr data-i="${i}">
         <td class="b-name-cell"><input type="text" class="b-name" value="${esc(c.name || "")}" placeholder="e.g. Lavender 40/42" aria-label="Name"></td>
@@ -278,20 +302,23 @@
           <option value="EO" ${c.type === "EO" ? "selected" : ""}>EO</option>
           <option value="FO" ${c.type === "FO" ? "selected" : ""}>FO</option>
         </select></td>
-        <td class="num" data-label="Parts"><input type="number" class="b-parts" step="any" min="0" value="${c.parts}" aria-label="Parts"></td>
+        <td class="num" data-label="Weight (${u})"><input type="number" class="b-wt-in" step="any" min="0" value="${c.g ? +w(C.fromGrams(c.g, u)) : ""}" placeholder="0" aria-label="Weight in ${u}"></td>
         <td class="num b-share" data-label="% of blend">–</td>
-        <td class="num b-wt" data-label="Weight">–</td>
+        <td class="num b-oils" data-label="% of oils">–</td>
         <td class="num" data-label="Max % of oils"><input type="number" class="b-max" step="any" min="0" value="${c.max == null ? "" : c.max}" placeholder="–" aria-label="Max % of oils"></td>
         <td><button type="button" class="remove" aria-label="Remove">×</button></td>
       </tr>`).join("");
-    $("#blend-empty").hidden = state.fragrances.length > 0;
+    const has = state.fragrances.length > 0;
+    $("#blend-empty").hidden = has;
+    $("#blend-foot").hidden = !has;
+    $("#blend-scale").hidden = !has;
 
     $$("#blend-body tr").forEach(tr => {
       const i = +tr.dataset.i;
       const c = state.fragrances[i];
       tr.querySelector(".b-name").addEventListener("input", e => { c.name = e.target.value; changed(); });
       tr.querySelector(".b-type").addEventListener("change", e => { c.type = e.target.value; changed(); });
-      tr.querySelector(".b-parts").addEventListener("input", e => { c.parts = e.target.value; changed(); });
+      tr.querySelector(".b-wt-in").addEventListener("input", e => { c.g = C.toGrams(Math.max(0, C.num(e.target.value)), state.units); changed(); });
       tr.querySelector(".b-max").addEventListener("input", e => { c.max = e.target.value === "" ? null : e.target.value; changed(); });
       tr.querySelector(".remove").addEventListener("click", () => { state.fragrances.splice(i, 1); renderBlend(); changed(); });
     });
@@ -299,17 +326,42 @@
 
   function renderBlendDerived(res) {
     const u = state.units;
-    const pct = C.num(state.fragrancePct);
-    $("#fragrance-hint").textContent = `= ${w(res.fragrance)} ${u} (${alt(res.fragrance)}) · ${fmt(pct * 10, 0)} g per kg · ${fmt(pct / 100 * 16, 2)} oz per lb of oils`;
-    $("#fragrance-total").innerHTML = `Total fragrance: <strong>${w(res.fragrance)} ${u}</strong> <span class="muted">(${alt(res.fragrance)}) · ${fmt(pct, 1)}% of oils, set under Water &amp; fragrance</span>`;
+    const pct = res.fragPct;
+    const pctIn = $("#fragrance-pct");
+    pctIn.readOnly = res.useBlend;
+    pctIn.closest(".field").classList.toggle("from-blend", res.useBlend);
+    if (res.useBlend) {
+      state.fragrancePct = +fmt(pct, 2);
+      pctIn.value = state.fragrancePct;
+    }
+    $("#fragrance-hint").textContent = (res.useBlend ? "Set by the fragrance blend below. " : "") +
+      `= ${w(res.fragrance)} ${u} (${alt(res.fragrance)}) · ${fmt(pct * 10, 0)} g per kg · ${fmt(pct / 100 * 16, 2)} oz per lb of oils`;
+    $("#fragrance-total").innerHTML = res.useBlend
+      ? `Blend total: <strong>${w(res.fragrance)} ${u}</strong> <span class="muted">(${alt(res.fragrance)}) = ${fmt(pct, 2)}% of oils</span>`
+      : `Total fragrance: <strong>${w(res.fragrance)} ${u}</strong> <span class="muted">(${alt(res.fragrance)}) · ${fmt(pct, 1)}% of oils, set under Water &amp; fragrance</span>`;
     $$("#blend-body tr").forEach(tr => {
       const b = res.blend[+tr.dataset.i];
       if (!b) return;
       tr.querySelector(".b-share").textContent = fmt(b.share * 100, 1) + "%";
-      tr.querySelector(".b-wt").innerHTML = `${w(b.wt)}<div class="muted small">${fmt(b.pctOils, 2)}% of oils</div>`;
-      const over = b.max != null && b.max > 0 && b.pctOils > b.max + 1e-9;
-      tr.classList.toggle("over", over);
+      tr.querySelector(".b-oils").textContent = fmt(b.pctOils, 2) + "%";
+      tr.classList.toggle("over", b.max != null && b.max > 0 && b.pctOils > b.max + 1e-9);
     });
+    $("#blend-foot").innerHTML = `<tr><td>Total</td><td></td><td class="num">${w(res.fragrance)}</td><td class="num">${res.fragrance > 0 ? "100%" : "–"}</td><td class="num">${fmt(pct, 2)}%</td><td></td><td></td></tr>`;
+    const sc = $("#blend-scale-pct");
+    if (document.activeElement !== sc && !sc.dataset.touched) sc.value = fmt(pct, 2) * 1;
+  }
+
+  function scaleBlend() {
+    const target = C.num($("#blend-scale-pct").value);
+    const totalG = state.fragrances.reduce((a, c) => a + C.num(c.g), 0);
+    if (totalG <= 0) { toast("Enter some weights first, then scale."); return; }
+    if (target <= 0) { toast("Enter a target % of oils."); return; }
+    const newTotalG = oilTotalGrams(state) * target / 100;
+    const f = newTotalG / totalG;
+    state.fragrances.forEach(c => { c.g = +(C.num(c.g) * f).toFixed(3); });
+    delete $("#blend-scale-pct").dataset.touched;
+    renderBlend(); changed();
+    toast(`Blend scaled to ${fmt(target, 2) * 1}% of oils (proportions kept)`);
   }
 
   function refreshBlendList() {
@@ -321,17 +373,22 @@
 
   function bindBlend() {
     $("#btn-blend-add").addEventListener("click", () => {
-      state.fragrances.push({ name: "", type: "EO", parts: 1, max: null });
+      // The first component starts with the current total, so switching to a blend doesn't change the amount.
+      const startG = state.fragrances.length ? 0 : +C.toGrams(lastResult ? lastResult.fragrance : 0, state.units).toFixed(3);
+      state.fragrances.push({ name: "", type: "EO", g: startG, max: null });
       renderBlend(); changed();
       const last = $$("#blend-body tr:last-child .b-name")[0];
       if (last) last.focus();
     });
+    $("#btn-blend-scale").addEventListener("click", scaleBlend);
+    $("#blend-scale-pct").addEventListener("input", e => { e.target.dataset.touched = "1"; });
+    $("#blend-scale-pct").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); scaleBlend(); } });
     $("#btn-blend-save").addEventListener("click", () => {
       if (!state.fragrances.length) { toast("Add blend components first"); return; }
       const name = prompt("Name this blend:", state.fragrances.map(c => c.name).filter(Boolean).join(" / ").slice(0, 60) || "My blend");
       if (!name) return;
       const blends = store.get(KEYS.blends, []);
-      const entry = { name, fragrancePct: C.num(state.fragrancePct), items: JSON.parse(JSON.stringify(state.fragrances)) };
+      const entry = { name, v: 2, items: JSON.parse(JSON.stringify(state.fragrances)) };
       const idx = blends.findIndex(b => b.name === name);
       if (idx >= 0) blends[idx] = entry; else blends.push(entry);
       blends.sort((a, b) => a.name.localeCompare(b.name));
@@ -346,10 +403,9 @@
         if (name && blends.some(b => b.name === name)) { store.set(KEYS.blends, blends.filter(b => b.name !== name)); toast("Blend deleted"); }
       } else if (v !== "" && blends[+v]) {
         const b = blends[+v];
-        state.fragrances = JSON.parse(JSON.stringify(b.items));
-        if (b.fragrancePct) { state.fragrancePct = b.fragrancePct; $("#fragrance-pct").value = b.fragrancePct; }
+        state.fragrances = normFrags(JSON.parse(JSON.stringify(b.items)), state, b.fragrancePct);
         renderBlend(); changed();
-        toast(`Loaded “${b.name}”`);
+        toast(`Loaded “${b.name}”. Use Scale to fit it to this batch if needed.`);
       }
       refreshBlendList();
     });
@@ -462,10 +518,7 @@
     }
     state = Object.assign(DEFAULT_STATE(), s);
     state.oils = (state.oils || []).map(r => ({ id: r.id, pct: C.num(r.pct), wt: C.num(r.wt) }));
-    state.fragrances = (state.fragrances || []).map(c => ({
-      name: String(c.name || ""), type: c.type === "FO" ? "FO" : "EO", parts: C.num(c.parts),
-      max: c.max === "" || c.max == null ? null : C.num(c.max)
-    }));
+    state.fragrances = normFrags(state.fragrances, state);
     writeForm(); renderRecipe(); renderBlend(); renderOilList(); changed();
   }
 
@@ -476,7 +529,8 @@
     const out = {};
     for (const k of Object.keys(DEFAULT_STATE())) out[k] = n[k];
     out.oils = (n.oils || []).map(r => [r.id, +C.num(r.pct).toFixed(2), n.inputMode === "wt" ? +C.num(r.wt).toFixed(3) : 0]);
-    out.fragrances = (n.fragrances || []).map(c => [String(c.name || ""), c.type === "FO" ? "FO" : "EO", C.num(c.parts), c.max === "" || c.max == null ? null : C.num(c.max)]);
+    out.fragrances = normFrags(n.fragrances, n).map(c => [c.name, c.type, +c.g.toFixed(2), c.max]);
+    if (out.fragrances.length) out.fragrancePct = 0; // derived from the blend
     for (const k of ["totalOil", "naohShare", "naohPurity", "kohPurity", "superfat", "waterPct", "lyeConc", "waterRatio", "fragrancePct"]) out[k] = C.num(out[k]);
     out.name = String(out.name || "").trim();
     return JSON.stringify(out);
@@ -726,9 +780,9 @@
       <table>${lyeLines}${line("Water (distilled)", res.water)}</table>
       <h3>Oils (${w(res.oilTotal)} ${u})</h3>
       <table><tr><th></th><th>Oil</th><th class="num">%</th><th class="num">Weight</th><th class="num"></th></tr>${rows}</table>
-      ${res.fragrance > 0 ? `<h3>At trace: fragrance (${state.fragrancePct}% of oils)</h3><table>${
-        res.blend.length && res.totalParts > 0
-          ? res.blend.filter(b => b.parts > 0).map(b => line(`${esc(b.name || "Unnamed")} (${b.type}, ${fmt(b.share * 100, 1)}% of blend)`, b.wt)).join("") +
+      ${res.fragrance > 0 ? `<h3>At trace: fragrance (${fmt(res.fragPct, 2) * 1}% of oils)</h3><table>${
+        res.useBlend
+          ? res.blend.filter(b => b.wt > 0).map(b => line(`${esc(b.name || "Unnamed")} (${b.type}, ${fmt(b.share * 100, 1)}% of blend)`, b.wt)).join("") +
             `<tr><td></td><td><em>Blend total</em></td><td class="num">${w(res.fragrance)} ${u}</td><td class="num">${alt(res.fragrance)}</td></tr>`
           : line("Fragrance / essential oil", res.fragrance)
       }</table>` : ""}
