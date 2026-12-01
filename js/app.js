@@ -24,7 +24,9 @@
     fragrancePct: 3,
     notes: "",
     oils: [],
-    fragrances: []
+    fragrances: [],
+    photoKey: window.SoapPhotos ? window.SoapPhotos.newKey() : "",
+    remotePhotos: []   // photos hosted on the site (featured recipes): [{ url, caption, stage, print }]
   });
 
   // ---------- storage helpers (never throw) ----------
@@ -574,7 +576,12 @@
     state.oils = (state.oils || []).map(r => ({ id: r.id, pct: C.num(r.pct), wt: C.num(r.wt) }));
     state.fragrances = normFrags(state.fragrances, state);
     sortState.oils = sortState.blend = null; if (document.querySelector(".th-sort")) renderSortIndicators();
+    if (!state.photoKey && window.SoapPhotos) state.photoKey = SoapPhotos.newKey();
+    state.remotePhotos = (Array.isArray(state.remotePhotos) ? state.remotePhotos : [])
+      .filter(p => p && typeof p.url === "string" && /^(featured\/[\w.\-]+|https:\/\/)/.test(p.url))
+      .map(p => ({ url: p.url, caption: String(p.caption || ""), stage: String(p.stage || ""), print: p.print !== false }));
     writeForm(); renderRecipe(); renderBlend(); renderOilList(); changed();
+    renderPhotos();
   }
 
   // Comparable form of a recipe state (ignores derived weights in percent mode, number-vs-string differences).
@@ -588,6 +595,8 @@
     if (out.fragrances.length) out.fragrancePct = 0; // derived from the blend
     for (const k of ["totalOil", "naohShare", "naohPurity", "kohPurity", "superfat", "waterPct", "lyeConc", "waterRatio", "fragrancePct"]) out[k] = C.num(out[k]);
     out.name = String(out.name || "").trim();
+    delete out.photoKey;
+    delete out.remotePhotos;
     return JSON.stringify(out);
   }
 
@@ -597,7 +606,11 @@
     let name = state.name.trim() || "Untitled recipe";
     const same = recipes.find(r => r.name === name);
     if (same && fingerprint(same.state) !== fingerprint(state)) name += ` (saved ${new Date().toLocaleString()})`;
-    if (same && fingerprint(same.state) === fingerprint(state)) return name;
+    if (same && fingerprint(same.state) === fingerprint(state)) {
+      if (!same.state.photoKey) { same.state.photoKey = state.photoKey; store.set(KEYS.recipes, recipes); }
+      else if (same.state.photoKey !== state.photoKey) { state.photoKey = same.state.photoKey; store.set(KEYS.current, state); }
+      return name;
+    }
     recipes.unshift({ id: String(Date.now()), name, savedAt: new Date().toISOString(), state: snapshot(), customOils: usedCustomOils(state) });
     return store.set(KEYS.recipes, recipes) ? name : null;
   }
@@ -616,30 +629,218 @@
   function openLibrary() {
     const recipes = store.get(KEYS.recipes, []);
     const list = $("#library-list");
+    revokeUrls(libUrls);
     list.innerHTML = recipes.length ? recipes.map(r => `
-      <li data-id="${esc(r.id)}">
-        <div><div>${esc(r.name)}</div><div class="meta">${new Date(r.savedAt).toLocaleString()} · ${r.state.oils.length} oils</div></div>
+      <li data-id="${esc(r.id)}" data-key="${esc(r.state.photoKey || "pk-r" + r.id)}">
+        <div class="lib-main">
+          <div class="lib-thumb" aria-hidden="true"></div>
+          <div><div>${esc(r.name)}</div><div class="meta">${new Date(r.savedAt).toLocaleString()} · ${r.state.oils.length} oils<span class="lib-photos"></span></div></div>
+        </div>
         <div class="actions">
           <button type="button" class="btn small" data-act="load">Open</button>
           <button type="button" class="btn ghost small" data-act="dup">Duplicate</button>
           <button type="button" class="btn ghost small" data-act="del">Delete</button>
         </div>
       </li>`).join("") : `<li class="muted">No saved recipes yet.</li>`;
-    list.querySelectorAll("button[data-act]").forEach(b => b.addEventListener("click", () => {
+    if (window.SoapPhotos && SoapPhotos.available) {
+      SoapPhotos.counts().then(m => {
+        $$("#library-list li[data-key]").forEach(li => {
+          const c = m[li.dataset.key];
+          if (!c) return;
+          li.querySelector(".lib-photos").textContent = ` · ${c.n} photo${c.n === 1 ? "" : "s"}`;
+          const u = URL.createObjectURL(c.first.thumb); libUrls.push(u);
+          li.querySelector(".lib-thumb").style.backgroundImage = `url("${u}")`;
+          li.querySelector(".lib-thumb").classList.add("has");
+        });
+      }).catch(() => {});
+    }
+    list.querySelectorAll("button[data-act]").forEach(b => b.addEventListener("click", async () => {
       const id = b.closest("li").dataset.id;
       const all = store.get(KEYS.recipes, []);
       const rec = all.find(r => r.id === id);
       if (!rec) return;
-      if (b.dataset.act === "load") { loadState(rec.state, rec.customOils); $("#library-dialog").close(); toast(`Opened “${rec.name}”`); }
-      if (b.dataset.act === "dup") {
-        all.unshift(Object.assign({}, rec, { id: String(Date.now()), name: rec.name + " (copy)", savedAt: new Date().toISOString() }));
-        store.set(KEYS.recipes, all); openLibrary();
+      const key = rec.state.photoKey || "pk-r" + rec.id;
+      if (b.dataset.act === "load") {
+        if (!rec.state.photoKey) { rec.state.photoKey = key; store.set(KEYS.recipes, all); }
+        loadState(rec.state, rec.customOils); $("#library-dialog").close(); toast(`Opened “${rec.name}”`);
       }
-      if (b.dataset.act === "del" && confirm(`Delete “${rec.name}”?`)) {
-        store.set(KEYS.recipes, all.filter(r => r.id !== id)); openLibrary();
+      if (b.dataset.act === "dup") {
+        const copy = JSON.parse(JSON.stringify(rec));
+        Object.assign(copy, { id: String(Date.now()), name: rec.name + " (copy)", savedAt: new Date().toISOString() });
+        copy.state.photoKey = window.SoapPhotos ? SoapPhotos.newKey() : "";
+        all.unshift(copy);
+        store.set(KEYS.recipes, all); openLibrary();
+        toast("Duplicated. Photos stay with the original.");
+      }
+      if (b.dataset.act === "del") {
+        let n = 0;
+        try { n = window.SoapPhotos ? (await SoapPhotos.list(key)).length : 0; } catch (e) { /* ignore */ }
+        const othersUse = all.some(r => r.id !== id && r.state.photoKey === key) || state.photoKey === key;
+        const extra = n && !othersUse ? ` Its ${n} photo${n === 1 ? "" : "s"} will be deleted too.` : "";
+        if (!confirm(`Delete “${rec.name}”?${extra}`)) return;
+        store.set(KEYS.recipes, all.filter(r => r.id !== id));
+        if (n && !othersUse) await SoapPhotos.removeKey(key).catch(() => {});
+        openLibrary();
       }
     }));
     if (!$("#library-dialog").open) $("#library-dialog").showModal();
+  }
+
+  // ---------- photos ----------
+  const STAGES = [["", "Stage…"], ["in-process", "In process"], ["fresh", "Fresh from mold"], ["cut", "Cut"], ["cured", "Cured"], ["other", "Other"]];
+  let photoUrls = [], libUrls = [], photoList = [], viewerIndex = 0, viewerUrl = null;
+  function revokeUrls(arr) { arr.forEach(u => URL.revokeObjectURL(u)); arr.length = 0; }
+
+  const remoteUrl = u => new URL(u, location.href).href;
+  const fmtDate = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+  async function renderPhotos() {
+    const grid = $("#photo-grid");
+    if (!grid) return;
+    const canStore = !!(window.SoapPhotos && SoapPhotos.available);
+    $("#photo-add-btn").hidden = !canStore;
+    const key = state.photoKey;
+    let rows = [];
+    if (canStore) { try { rows = await SoapPhotos.list(key); } catch (e) { toast(e.message || "Couldn't load photos."); } }
+    if (key !== state.photoKey) return; // another recipe was opened meanwhile
+    revokeUrls(photoUrls);
+    const remote = state.remotePhotos.map((p, i) => ({ remote: true, ri: i, id: "remote-" + i, url: remoteUrl(p.url), caption: p.caption, stage: p.stage, print: p.print }));
+    photoList = remote.concat(rows);
+    grid.innerHTML = photoList.map((r, i) => {
+      if (r.remote) {
+        const stage = (STAGES.find(x => x[0] === r.stage && r.stage) || [, ""])[1];
+        return `<figure class="photo-tile remote" data-id="${esc(r.id)}">
+          <button type="button" class="ph-open" data-i="${i}" aria-label="View photo"><img src="${esc(r.url)}" alt="${esc(r.caption || "Soap photo")}" loading="lazy"></button>
+          <span class="ph-badge">From the recipe</span>
+          <figcaption>
+            <div class="ph-ro">${esc([stage, r.caption].filter(Boolean).join(" · ") || "Featured photo")}</div>
+            <div class="ph-foot"><span class="ph-date"></span>
+              <label class="ph-print" title="Include this photo on the printed batch sheet"><input type="checkbox" class="ph-print-cb" ${r.print === false ? "" : "checked"}> Print</label></div>
+          </figcaption>
+        </figure>`;
+      }
+      const u = URL.createObjectURL(r.thumb); photoUrls.push(u);
+      return `<figure class="photo-tile" data-id="${esc(r.id)}">
+        <button type="button" class="ph-open" data-i="${i}" aria-label="View photo"><img src="${u}" alt="${esc(r.caption || "Soap photo")}" loading="lazy"></button>
+        <button type="button" class="ph-del" aria-label="Delete photo">×</button>
+        <figcaption>
+          <select class="ph-stage" aria-label="Stage">${STAGES.map(([v, l]) => `<option value="${v}" ${r.stage === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <input type="text" class="ph-cap" value="${esc(r.caption || "")}" placeholder="Caption" aria-label="Caption">
+          <div class="ph-foot">
+            <span class="ph-date">${fmtDate(r.takenAt || r.addedAt)}</span>
+            <label class="ph-print" title="Include this photo on the printed batch sheet"><input type="checkbox" class="ph-print-cb" ${r.print === false ? "" : "checked"}> Print</label>
+          </div>
+        </figcaption>
+      </figure>`;
+    }).join("");
+    $("#photo-empty").hidden = photoList.length > 0;
+    if (!canStore && !photoList.length) $("#photo-empty").textContent = "This browser can't store photos.";
+    $("#photo-count").textContent = photoList.length ? `(${photoList.length})` : "";
+    buildPrintPhotos();
+
+    $$("#photo-grid .photo-tile").forEach(tile => {
+      const id = tile.dataset.id;
+      const p = photoList.find(x => x.id === id);
+      tile.querySelector(".ph-open").addEventListener("click", e => openViewer(+e.currentTarget.dataset.i));
+      tile.querySelector(".ph-print-cb").addEventListener("change", e => {
+        p.print = e.target.checked;
+        if (p.remote) { state.remotePhotos[p.ri].print = e.target.checked; store.set(KEYS.current, state); }
+        else SoapPhotos.update(id, { print: e.target.checked }).catch(() => toast("Couldn't save that change."));
+        buildPrintPhotos();
+      });
+      if (p.remote) return;
+      tile.querySelector(".ph-stage").addEventListener("change", e => {
+        p.stage = e.target.value;
+        SoapPhotos.update(id, { stage: e.target.value }).catch(() => toast("Couldn't save that change."));
+        buildPrintPhotos();
+      });
+      let t;
+      tile.querySelector(".ph-cap").addEventListener("input", e => {
+        p.caption = e.target.value;
+        clearTimeout(t); t = setTimeout(() => SoapPhotos.update(id, { caption: e.target.value }).catch(() => {}), 400);
+      });
+      tile.querySelector(".ph-cap").addEventListener("change", () => buildPrintPhotos());
+      tile.querySelector(".ph-del").addEventListener("click", async () => {
+        if (!confirm("Delete this photo?")) return;
+        await SoapPhotos.remove(id).catch(() => {});
+        renderPhotos();
+      });
+    });
+  }
+
+  // Photos on the printed batch sheet. Built ahead of time (not at print time) so the images
+  // are already loaded when the print dialog opens, including via Ctrl/Cmd+P.
+  let printUrls = [];
+  function buildPrintPhotos() {
+    revokeUrls(printUrls);
+    const chosen = photoList.filter(p => p.print !== false);
+    $("#print-photos").innerHTML = chosen.length ? `<h3>Photos</h3><div class="print-photo-grid">${chosen.map(p => {
+      let u;
+      if (p.remote) u = p.url; else { u = URL.createObjectURL(p.full); printUrls.push(u); }
+      const stage = (STAGES.find(x => x[0] === p.stage && p.stage) || [, ""])[1];
+      const d = p.remote ? "" : fmtDate(p.takenAt || p.addedAt);
+      return `<figure><img src="${u}" alt=""><figcaption>${esc([stage, p.caption, d].filter(Boolean).join(" · "))}</figcaption></figure>`;
+    }).join("")}</div>` : "";
+  }
+
+  // Photos belong to a saved recipe, so the first photo saves the recipe if needed.
+  function ensureSavedForPhotos() {
+    const recipes = store.get(KEYS.recipes, []);
+    if (recipes.some(r => r.state.photoKey === state.photoKey)) return;
+    const name = saveCurrentQuietly();
+    if (name) toast(`Saved “${name}” to My recipes so its photos stay with it`);
+  }
+
+  async function addPhotos(files) {
+    files = Array.from(files || []).filter(f => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
+    if (!files.length) return;
+    ensureSavedForPhotos();
+    SoapPhotos.persist();
+    const btn = $("#photo-add-btn");
+    btn.classList.add("busy");
+    let ok = 0;
+    for (let i = 0; i < files.length; i++) {
+      btn.firstChild.textContent = files.length > 1 ? `Adding ${i + 1} of ${files.length}…` : "Adding…";
+      try { await SoapPhotos.addFile(state.photoKey, files[i]); ok++; }
+      catch (e) { toast(e.message || "Couldn't add that photo."); await new Promise(r => setTimeout(r, 1800)); }
+    }
+    btn.firstChild.textContent = "+ Add photos";
+    btn.classList.remove("busy");
+    await renderPhotos();
+    if (ok) toast(`Added ${ok} photo${ok === 1 ? "" : "s"}`);
+  }
+
+  function openViewer(i) {
+    if (!photoList.length) return;
+    viewerIndex = (i + photoList.length) % photoList.length;
+    const p = photoList[viewerIndex];
+    if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+    viewerUrl = p.remote ? null : URL.createObjectURL(p.full);
+    $("#pv-img").src = p.remote ? p.url : viewerUrl;
+    $("#pv-img").alt = p.caption || "Soap photo";
+    const stage = (STAGES.find(s => s[0] === p.stage && p.stage) || [, ""])[1];
+    const d = p.remote ? "" : fmtDate(p.takenAt || p.addedAt);
+    $("#pv-caption").textContent = [stage, p.caption, d, `${viewerIndex + 1} / ${photoList.length}`].filter(Boolean).join(" · ");
+    $("#pv-prev").hidden = $("#pv-next").hidden = photoList.length < 2;
+    if (!$("#photo-viewer").open) $("#photo-viewer").showModal();
+  }
+
+  function bindPhotos() {
+    $("#photo-file").addEventListener("change", e => { const f = e.target.files; addPhotos(f).finally(() => { e.target.value = ""; }); });
+    // Drag and drop onto the panel (desktop)
+    const card = $(".photos-card");
+    card.addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); card.classList.add("drop"); } });
+    card.addEventListener("dragleave", () => card.classList.remove("drop"));
+    card.addEventListener("drop", e => { e.preventDefault(); card.classList.remove("drop"); addPhotos(e.dataTransfer.files); });
+    $("#pv-close").addEventListener("click", () => $("#photo-viewer").close());
+    $("#pv-prev").addEventListener("click", () => openViewer(viewerIndex - 1));
+    $("#pv-next").addEventListener("click", () => openViewer(viewerIndex + 1));
+    $("#photo-viewer").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+    $("#photo-viewer").addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft") openViewer(viewerIndex - 1);
+      if (e.key === "ArrowRight") openViewer(viewerIndex + 1);
+    });
+    $("#photo-viewer").addEventListener("close", () => { if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } $("#pv-img").removeAttribute("src"); });
   }
 
   function encodePayload(obj) {
@@ -679,6 +880,7 @@
       return a;
     });
     if (customs && customs.length) o.c = customs.map(c => [c.id, c.name, c.sap, c.iod, c.ins, c.fa]);
+    if (st.remotePhotos && st.remotePhotos.length) o.rp = st.remotePhotos.map(p => [p.url, p.caption || "", p.stage || ""]);
     return o;
   }
 
@@ -699,6 +901,7 @@
     st.oils = (o.o || []).map(([id, v]) => st.inputMode === "wt" ? { id, pct: 0, wt: v } : { id, pct: v, wt: 0 });
     st.fragrances = (o.f || []).map(([name, t, g, max]) => ({ name, type: t ? "FO" : "EO", g, max: max == null ? null : max }));
     const customs = (o.c || []).map(([id, name, sap, iod, ins, fa]) => ({ id, name, cat: "custom", sap, iod, ins, fa }));
+    st.remotePhotos = (o.rp || []).map(([url, caption, stage]) => ({ url, caption, stage, print: true }));
     return { v: 2, s: st, c: customs };
   }
 
@@ -744,6 +947,7 @@
     $("#share-notes-row").hidden = !state.notes.trim();
     $("#share-local").hidden = location.protocol !== "file:";
     $("#share-native").hidden = !navigator.share;
+    $("#feat-result").hidden = true;
     $("#share-dialog").showModal();
     await refreshShareUrl();
     $("#share-url").select();
@@ -770,11 +974,13 @@
     return !store.get(KEYS.recipes, []).some(r => fingerprint(r.state) === fp);
   }
 
-  function offerShared(shared) {
+  function offerShared(shared, source) {
     const sName = String(shared.s.name || "").trim() || "Untitled recipe";
     const cName = state.name.trim() || "an untitled recipe";
+    const what = source === "featured" ? "the featured recipe" : "the shared recipe";
+    $("#incoming-dialog h2").textContent = source === "featured" ? "Open featured recipe?" : "Open shared recipe?";
     $("#incoming-text").innerHTML =
-      `This link contains <strong>${esc(sName)}</strong> (${(shared.s.oils || []).length} oils). ` +
+      (source === "featured" ? `You're opening <strong>${esc(sName)}</strong>. ` : `This link contains <strong>${esc(sName)}</strong> (${(shared.s.oils || []).length} oils). `) +
       `Opening it will replace the recipe you're working on now, <strong>${esc(cName)}</strong>, which isn't in My recipes yet.`;
     const dlg = $("#incoming-dialog");
     dlg.returnValue = "";
@@ -783,16 +989,148 @@
       if (v === "save-open") {
         const saved = saveCurrentQuietly();
         loadState(shared.s, shared.c);
-        toast(saved ? `Saved “${saved}” to My recipes, then opened the shared recipe` : "Couldn't save your recipe (browser storage unavailable); shared recipe not opened.");
+        toast(saved ? `Saved “${saved}” to My recipes, then opened ${what}` : `Couldn't save your recipe (browser storage unavailable); ${what} was not opened.`);
         if (!saved) loadState(store.get(KEYS.current, null) || shared.s);
       } else if (v === "open") {
-        loadState(shared.s, shared.c); toast("Opened the shared recipe");
+        loadState(shared.s, shared.c); toast(`Opened ${what}`);
       } else {
         if (isShareHash()) history.replaceState(null, "", location.pathname + location.search);
-        toast("Kept your current recipe. The shared one was not opened.");
+        toast(`Kept your current recipe. ${what[0].toUpperCase() + what.slice(1)} was not opened.`);
       }
     };
     dlg.showModal();
+  }
+
+  // ---------- featured recipes ----------
+  // Each featured recipe is a JSON file in the site's featured/ folder (photos sit beside it as .jpg).
+  // On GitHub Pages the list of files comes from GitHub itself, so adding or removing a recipe is
+  // just uploading or deleting files. A featured/index.json (["file.json", ...]) is used instead if present.
+  let featuredCache = null;
+
+  function githubRepo() {
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+    if (!m) return null;
+    const seg = location.pathname.split("/").filter(Boolean)[0];
+    return { owner: m[1], repo: seg && !/\.html?$/i.test(seg) ? seg : location.hostname };
+  }
+
+  async function listFeaturedFiles() {
+    try {
+      const r = await fetch("featured/index.json", { cache: "no-cache" });
+      if (r.ok) { const j = await r.json(); return (Array.isArray(j) ? j : j.files || []).map(f => typeof f === "string" ? f : f.file).filter(Boolean); }
+    } catch (e) { /* no index; fall through */ }
+    const gh = githubRepo();
+    if (!gh) throw new Error(location.protocol === "file:"
+      ? "Featured recipes appear when Soapmaker is opened from your GitHub Pages site."
+      : "Couldn't find the featured recipe list.");
+    const r = await fetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/featured`, { headers: { Accept: "application/vnd.github+json" }, cache: "no-cache" });
+    if (r.status === 404) return [];
+    if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? "GitHub is limiting requests right now. Try again in a few minutes." : "Couldn't reach GitHub to list featured recipes.");
+    return (await r.json()).filter(i => i.type === "file" && /\.json$/i.test(i.name) && i.name !== "index.json").map(i => i.name);
+  }
+
+  async function loadFeatured(force) {
+    if (featuredCache && !force) return featuredCache;
+    const files = await listFeaturedFiles();
+    const items = await Promise.all(files.map(async f => {
+      try {
+        const r = await fetch("featured/" + encodeURIComponent(f), { cache: "no-cache" });
+        if (!r.ok) return null;
+        const j = await r.json();
+        if (j.app !== "soapmaker-featured" || !j.recipe || !Array.isArray(j.recipe.oils)) return null;
+        return Object.assign(j, { file: f });
+      } catch (e) { return null; }
+    }));
+    featuredCache = items.filter(Boolean).sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || String(a.name).localeCompare(String(b.name)));
+    return featuredCache;
+  }
+
+  function featuredSummary(f) {
+    const oils = f.recipe.oils.slice().sort((a, b) => C.num(b.pct) - C.num(a.pct)).slice(0, 4)
+      .map(r => `${(lookup(r.id) || (f.customOils || []).find(c => c.id === r.id) || { name: r.id }).name.replace(/,.*$/, "")} ${fmt(C.num(r.pct), 0)}%`);
+    if (f.recipe.oils.length > 4) oils.push(`+${f.recipe.oils.length - 4} more`);
+    const kind = C.num(f.recipe.naohShare ?? 100) === 0 ? "Liquid (KOH)" : C.num(f.recipe.naohShare ?? 100) < 100 ? "Dual lye" : "Bar";
+    return { oils: oils.join(" · "), kind };
+  }
+
+  async function openFeaturedMenu() {
+    const dlg = $("#featured-dialog");
+    const list = $("#featured-list");
+    if (!dlg.open) dlg.showModal();
+    list.innerHTML = `<li class="muted">Loading…</li>`;
+    let items;
+    try { items = await loadFeatured(); }
+    catch (e) { list.innerHTML = `<li class="muted">${esc(e.message)}</li>`; return; }
+    if (!items.length) { list.innerHTML = `<li class="muted">No featured recipes yet.</li>`; return; }
+    list.innerHTML = items.map((f, i) => {
+      const sm = featuredSummary(f);
+      const ph = (f.photos || [])[0];
+      return `<li class="feat-item">
+        <div class="feat-thumb ${ph ? "has" : ""}">${ph ? `<img src="featured/${esc(encodeURIComponent(ph.file))}" alt="" loading="lazy">` : ""}</div>
+        <div class="feat-text">
+          <div class="feat-name">${esc(f.name)} <span class="feat-kind">${esc(sm.kind)}</span></div>
+          <div class="feat-desc">${esc(f.description || "")}</div>
+          <div class="feat-oils">${esc(sm.oils)}${(f.photos || []).length ? ` · ${f.photos.length} photo${f.photos.length === 1 ? "" : "s"}` : ""}</div>
+        </div>
+        <button type="button" class="btn small" data-i="${i}">Open</button>
+      </li>`;
+    }).join("");
+    list.querySelectorAll("button[data-i]").forEach(b => b.addEventListener("click", () => openFeatured(items[+b.dataset.i])));
+  }
+
+  function openFeatured(f) {
+    const rec = JSON.parse(JSON.stringify(f.recipe));
+    delete rec.photoKey;
+    rec.name = rec.name || f.name;
+    rec.remotePhotos = (f.photos || []).filter(p => p && p.file).map(p => ({ url: "featured/" + p.file, caption: p.caption || "", stage: p.stage || "", print: true }));
+    const shared = { s: rec, c: f.customOils || [] };
+    $("#featured-dialog").close();
+    if (hasUnsavedWork(snapshot(), STARTER, shared)) offerShared(shared, "featured");
+    else { loadState(shared.s, shared.c); toast(`Opened “${f.name}”`); }
+  }
+
+  // Site owner: download the files that make this recipe a featured recipe.
+  const slugify = t => String(t || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
+
+  function downloadBlob(blob, filename) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  async function downloadFeaturedFiles() {
+    if (!state.oils.length) { toast("Add oils to the recipe first."); return; }
+    const slug = slugify(state.name) || "recipe";
+    const rec = snapshot();
+    delete rec.photoKey; delete rec.remotePhotos;
+    if (!$("#share-notes").checked) rec.notes = "";
+    const photos = [];
+    const files = [];
+    // Photos already on the site keep their file; new photos (ticked "Print") are exported as JPEGs.
+    for (const p of photoList.filter(x => x.print !== false)) {
+      if (p.remote) {
+        const m = state.remotePhotos[p.ri].url.match(/^featured\/(.+)$/);
+        if (m) photos.push({ file: m[1], caption: p.caption || "", stage: p.stage || "" });
+      } else {
+        let n = photos.length + 1, file;
+        do { file = `${slug}-${n++}.jpg`; } while (photos.some(x => x.file === file));
+        photos.push({ file, caption: p.caption || "", stage: p.stage || "" });
+        files.push([p.full, file]);
+      }
+    }
+    const desc = $("#feat-desc").value.trim();
+    const out = { app: "soapmaker-featured", v: 1, name: state.name.trim() || "Untitled recipe", description: desc, author: "",
+      recipe: rec, customOils: usedCustomOils(state), photos };
+    const prev = (featuredCache || []).find(f => f.file === slug + ".json");
+    if (prev && prev.order != null) out.order = prev.order;
+    downloadBlob(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }), slug + ".json");
+    for (const [blob, name] of files) { await new Promise(r => setTimeout(r, 350)); downloadBlob(blob, name); }
+    const n = 1 + files.length;
+    $("#feat-result").hidden = false;
+    $("#feat-result").innerHTML = `Downloaded <strong>${n} file${n === 1 ? "" : "s"}</strong>: <code>${esc(slug)}.json</code>${files.length ? ` and ${files.length} photo${files.length === 1 ? "" : "s"}` : ""}. ` +
+      `Upload ${n === 1 ? "it" : "them"} to the <code>featured</code> folder of your repo. If your browser asks, allow multiple downloads.`;
+    featuredCache = null;
   }
 
   function exportJSON() {
@@ -829,19 +1167,26 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  function backupAll() {
+  async function backupAll() {
+    const recipes = store.get(KEYS.recipes, []);
     const payload = {
-      app: "soapmaker-backup", v: 1, exportedAt: new Date().toISOString(),
-      recipes: store.get(KEYS.recipes, []),
-      customOils: customOils,
-      blends: store.get(KEYS.blends, [])
+      app: "soapmaker-backup", v: 2, exportedAt: new Date().toISOString(),
+      recipes, customOils: customOils, blends: store.get(KEYS.blends, [])
     };
-    if (!payload.recipes.length && !payload.customOils.length && !payload.blends.length) { toast("Nothing saved yet to back up"); return; }
+    let photos = [];
+    if ($("#backup-photos").checked && window.SoapPhotos && SoapPhotos.available) {
+      const keys = recipes.map(r => r.state.photoKey).filter(Boolean);
+      toast("Preparing backup…");
+      try { photos = await SoapPhotos.exportKeys(keys); } catch (e) { toast("Couldn't read photos; backing up recipes only."); }
+      payload.photos = photos;
+    }
+    if (!recipes.length && !payload.customOils.length && !payload.blends.length) { toast("Nothing saved yet to back up"); return; }
     downloadJSON(payload, `soapmaker-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast(`Backed up ${payload.recipes.length} recipe${payload.recipes.length === 1 ? "" : "s"}`);
+    const mb = photos.reduce((a, p) => a + p.full.length + (p.thumb || "").length, 0) * 0.75 / 1048576;
+    toast(`Backed up ${recipes.length} recipe${recipes.length === 1 ? "" : "s"}` + (photos.length ? ` and ${photos.length} photo${photos.length === 1 ? "" : "s"} (${mb.toFixed(1)} MB)` : ""));
   }
 
-  function restoreBackup(data) {
+  async function restoreBackup(data) {
     const recipes = store.get(KEYS.recipes, []);
     let nr = 0, no = 0, nb = 0;
     for (const r of data.recipes || []) {
@@ -866,9 +1211,15 @@
     }
     blends.sort((a, b) => a.name.localeCompare(b.name));
     const ok = store.set(KEYS.recipes, recipes) & store.set(KEYS.custom, customOils) & store.set(KEYS.blends, blends);
-    renderCatFilters(); renderOilList(); refreshBlendList();
+    let np = 0;
+    if (data.photos && data.photos.length && window.SoapPhotos && SoapPhotos.available) {
+      toast(`Restoring ${data.photos.length} photos…`);
+      try { np = await SoapPhotos.importAll(data.photos); SoapPhotos.persist(); }
+      catch (e) { toast("Recipes restored, but some photos couldn't be saved (the browser may be out of space)."); }
+    }
+    renderCatFilters(); renderOilList(); refreshBlendList(); renderPhotos();
     if ($("#library-dialog").open) openLibrary();
-    toast(ok ? `Restored ${nr} recipe${nr === 1 ? "" : "s"}, ${nb} blend${nb === 1 ? "" : "s"}, ${no} custom oil${no === 1 ? "" : "s"}` : "Couldn't restore: browser storage is unavailable.");
+    toast(ok ? `Restored ${nr} recipe${nr === 1 ? "" : "s"}, ${nb} blend${nb === 1 ? "" : "s"}, ${no} custom oil${no === 1 ? "" : "s"}` + (np ? `, ${np} photo${np === 1 ? "" : "s"}` : "") : "Couldn't restore: browser storage is unavailable.");
   }
 
   function readJSONFile(file, cb) {
@@ -916,7 +1267,7 @@
     const line = (label, v) => `<tr><td class="check"><span class="box"></span></td><td>${label}</td><td class="num">${w(v)} ${u}</td><td class="num">${alt(v)}</td></tr>`;
     const lyeLines = (res.share > 0 ? line(`NaOH (${state.naohPurity}% pure)`, res.naoh) : "") + (res.share < 1 ? line(`KOH (${state.kohPurity}% pure)`, res.koh) : "");
     const q = C.QUALITIES.map(d => `<tr><td>${d.label}</td><td class="num">${fmt(res.q[d.key], 0)}</td><td class="num">${d.min}–${d.max}</td></tr>`).join("");
-    $("#print-sheet").innerHTML = `
+    $("#print-main").innerHTML = `
       <h1>${esc(state.name || "Soap recipe")}</h1>
       <div>Printed ${new Date().toLocaleDateString()} · Superfat ${state.superfat}% · Lye ${state.naohShare}% NaOH / ${100 - state.naohShare}% KOH · Lye concentration ${fmt(res.conc, 1)}%</div>
       <h3>Lye solution</h3>
@@ -941,7 +1292,7 @@
 
   // ---------- init ----------
   function init() {
-    bindForm(); bindPicker(); bindBlend(); bindSort(); setupCustomOil(); refreshBlendList();
+    bindForm(); bindPicker(); bindBlend(); bindSort(); bindPhotos(); setupCustomOil(); refreshBlendList();
     $("#btn-save").addEventListener("click", saveRecipe);
     $("#btn-library").addEventListener("click", openLibrary);
     $("#btn-backup").addEventListener("click", backupAll);
@@ -955,12 +1306,19 @@
       });
     });
     $("#btn-share").addEventListener("click", openShare);
+    $("#btn-featured").addEventListener("click", openFeaturedMenu);
+    $("#btn-feature-dl").addEventListener("click", downloadFeaturedFiles);
     $("#share-copy").addEventListener("click", copyShare);
     $("#share-notes").addEventListener("change", e => { store.set(KEYS.shareNotes, e.target.checked); refreshShareUrl(); });
     $("#share-native").addEventListener("click", nativeShare);
     $("#btn-export").addEventListener("click", exportJSON);
     $("#import-file").addEventListener("change", e => { if (e.target.files[0]) importJSON(e.target.files[0]); e.target.value = ""; });
-    $("#btn-print").addEventListener("click", () => { buildPrintSheet(); window.print(); });
+    $("#btn-print").addEventListener("click", async () => {
+      buildPrintSheet();
+      // Make sure photo images are decoded before the print dialog snapshots the page.
+      await Promise.all($$("#print-photos img").map(img => img.decode ? img.decode().catch(() => {}) : null));
+      window.print();
+    });
     window.addEventListener("beforeprint", buildPrintSheet);
     $("#btn-new").addEventListener("click", () => {
       if (state.oils.length && !confirm("Start a new recipe? Unsaved changes to this one will be lost.")) return;
