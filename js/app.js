@@ -432,7 +432,7 @@
     renderWarnings(res);
     renderBars(res);
     store.set(KEYS.current, state);
-    if (location.hash.startsWith("#r=")) history.replaceState(null, "", location.pathname + location.search);
+    if (isShareHash()) history.replaceState(null, "", location.pathname + location.search);
   }
 
   function renderTotals(res) {
@@ -597,19 +597,107 @@
     return JSON.parse(decodeURIComponent(escape(atob(b64))));
   }
 
-  function buildShareUrl() {
-    const snap = snapshot();
-    if (!$("#share-notes").checked) snap.notes = "";
-    return location.origin + location.pathname + "#r=" + encodePayload({ v: 1, s: snap, c: usedCustomOils(state) });
+  // ---- Share links ----
+  // v2 links (#s=...) use a compact layout (short keys, defaults left out, numbers rounded),
+  // compressed with deflate and base64url-encoded. Old #r= links still open.
+  function isShareHash() { return /^#[rs]=/.test(location.hash); }
+
+  const r2 = (v, d) => +(+v).toFixed(d);
+  function toCompact(st, customs) {
+    const o = { o: [] };
+    if (st.name.trim()) o.n = st.name.trim();
+    if (st.units !== "g") o.u = st.units;
+    if (st.inputMode === "wt") o.m = 1; else o.t = r2(C.num(st.totalOil), 3);
+    if (C.num(st.naohShare) !== 100) o.ls = C.num(st.naohShare);
+    if (C.num(st.naohPurity) !== 100) o.np = C.num(st.naohPurity);
+    if (C.num(st.kohPurity) !== 90) o.kp = C.num(st.kohPurity);
+    o.sf = C.num(st.superfat);
+    if (st.waterMode === "conc") { o.wm = "c"; o.w = C.num(st.lyeConc); }
+    else if (st.waterMode === "ratio") { o.wm = "r"; o.w = C.num(st.waterRatio); }
+    else o.w = C.num(st.waterPct);
+    if (!st.fragrances.length) o.fp = C.num(st.fragrancePct);
+    if (st.notes) o.no = st.notes;
+    o.o = st.oils.map(r => [r.id, st.inputMode === "wt" ? r2(C.num(r.wt), 3) : r2(C.num(r.pct), 2)]);
+    if (st.fragrances.length) o.f = st.fragrances.map(c => {
+      const a = [c.name, c.type === "FO" ? 1 : 0, r2(C.num(c.g), 2)];
+      if (c.max != null && c.max !== "") a.push(C.num(c.max));
+      return a;
+    });
+    if (customs && customs.length) o.c = customs.map(c => [c.id, c.name, c.sap, c.iod, c.ins, c.fa]);
+    return o;
   }
 
-  function openShare() {
+  function fromCompact(o) {
+    const st = DEFAULT_STATE();
+    st.name = o.n || "";
+    st.units = ["g", "oz", "lb"].includes(o.u) ? o.u : "g";
+    st.inputMode = o.m ? "wt" : "pct";
+    if (o.t != null) st.totalOil = o.t;
+    if (o.ls != null) st.naohShare = o.ls;
+    if (o.np != null) st.naohPurity = o.np;
+    if (o.kp != null) st.kohPurity = o.kp;
+    if (o.sf != null) st.superfat = o.sf;
+    st.waterMode = o.wm === "c" ? "conc" : o.wm === "r" ? "ratio" : "pct";
+    if (o.w != null) st[st.waterMode === "conc" ? "lyeConc" : st.waterMode === "ratio" ? "waterRatio" : "waterPct"] = o.w;
+    if (o.fp != null) st.fragrancePct = o.fp;
+    st.notes = o.no || "";
+    st.oils = (o.o || []).map(([id, v]) => st.inputMode === "wt" ? { id, pct: 0, wt: v } : { id, pct: v, wt: 0 });
+    st.fragrances = (o.f || []).map(([name, t, g, max]) => ({ name, type: t ? "FO" : "EO", g, max: max == null ? null : max }));
+    const customs = (o.c || []).map(([id, name, sap, iod, ins, fa]) => ({ id, name, cat: "custom", sap, iod, ins, fa }));
+    return { v: 2, s: st, c: customs };
+  }
+
+  const b64url = bytes => { let bin = ""; bytes.forEach(b => { bin += String.fromCharCode(b); }); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unb64url = str => { const bin = atob(str.replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(bin, ch => ch.charCodeAt(0)); };
+  const canZip = typeof CompressionStream !== "undefined" && typeof DecompressionStream !== "undefined";
+
+  async function packShare(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    if (canZip) {
+      try {
+        const zipped = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+        return "z" + b64url(zipped);
+      } catch (e) { /* fall through to plain */ }
+    }
+    return "j" + b64url(bytes);
+  }
+
+  async function unpackShare(str) {
+    const kind = str[0], bytes = unb64url(str.slice(1));
+    let json;
+    if (kind === "z") json = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+    else if (kind === "j") json = new TextDecoder().decode(bytes);
+    else throw new Error("unknown link format");
+    return fromCompact(JSON.parse(json));
+  }
+
+  async function buildShareUrl() {
+    const snap = snapshot();
+    if (!$("#share-notes").checked) snap.notes = "";
+    return location.origin + location.pathname + "#s=" + await packShare(toCompact(snap, usedCustomOils(state)));
+  }
+
+  async function refreshShareUrl() {
+    const url = await buildShareUrl();
+    $("#share-url").value = url;
+    $("#share-len").textContent = `${url.length} characters`;
+    return url;
+  }
+
+  async function openShare() {
     $("#share-notes").checked = store.get(KEYS.shareNotes, false) === true;
     $("#share-notes-row").hidden = !state.notes.trim();
-    $("#share-url").value = buildShareUrl();
     $("#share-local").hidden = location.protocol !== "file:";
+    $("#share-native").hidden = !navigator.share;
     $("#share-dialog").showModal();
+    await refreshShareUrl();
     $("#share-url").select();
+  }
+
+  async function nativeShare() {
+    const url = $("#share-url").value || await refreshShareUrl();
+    try { await navigator.share({ title: state.name.trim() || "Soap recipe", text: `Soap recipe: ${state.name.trim() || "Untitled"} (open in Soapmaker)`, url }); }
+    catch (e) { /* user cancelled */ }
   }
 
   function copyShare() {
@@ -645,7 +733,7 @@
       } else if (v === "open") {
         loadState(shared.s, shared.c); toast("Opened the shared recipe");
       } else {
-        if (location.hash.startsWith("#r=")) history.replaceState(null, "", location.pathname + location.search);
+        if (isShareHash()) history.replaceState(null, "", location.pathname + location.search);
         toast("Kept your current recipe. The shared one was not opened.");
       }
     };
@@ -813,7 +901,8 @@
     });
     $("#btn-share").addEventListener("click", openShare);
     $("#share-copy").addEventListener("click", copyShare);
-    $("#share-notes").addEventListener("change", e => { store.set(KEYS.shareNotes, e.target.checked); $("#share-url").value = buildShareUrl(); });
+    $("#share-notes").addEventListener("change", e => { store.set(KEYS.shareNotes, e.target.checked); refreshShareUrl(); });
+    $("#share-native").addEventListener("click", nativeShare);
     $("#btn-export").addEventListener("click", exportJSON);
     $("#import-file").addEventListener("change", e => { if (e.target.files[0]) importJSON(e.target.files[0]); e.target.value = ""; });
     $("#btn-print").addEventListener("click", () => { buildPrintSheet(); window.print(); });
@@ -834,17 +923,19 @@
       ]
     });
     STARTER = starter;
-    const shared = readSharedHash();
-    if (shared && !hasUnsavedWork(current, starter, shared)) {
-      loadState(shared.s, shared.c);
-      toast("Recipe loaded from link");
-    } else {
-      loadState(current || starter);
-      if (shared) offerShared(shared);
-    }
+    if (!isShareHash()) loadState(current || starter);
+    else readSharedHash().then(shared => {
+      if (shared && !hasUnsavedWork(current, starter, shared)) {
+        loadState(shared.s, shared.c);
+        toast("Recipe loaded from link");
+      } else {
+        loadState(current || starter);
+        if (shared) offerShared(shared);
+      }
+    });
     // A shared link pasted into a tab where Soapmaker is already open only changes the hash.
-    window.addEventListener("hashchange", () => {
-      const sh = readSharedHash();
+    window.addEventListener("hashchange", async () => {
+      const sh = await readSharedHash();
       if (!sh) return;
       if (hasUnsavedWork(snapshot(), STARTER, sh)) offerShared(sh);
       else { loadState(sh.s, sh.c); toast("Recipe loaded from link"); }
@@ -852,13 +943,21 @@
   }
 
   let STARTER = null;
-  function readSharedHash() {
-    if (!location.hash.startsWith("#r=")) return null;
+  async function readSharedHash() {
+    const h = location.hash;
+    if (!/^#[rs]=/.test(h)) return null;
     try {
-      const sh = decodePayload(location.hash.slice(3));
+      // Some apps add stray characters when a long link wraps; keep only valid ones.
+      let raw = h.slice(3);
+      try { raw = decodeURIComponent(raw); } catch (e) { /* leave as is */ }
+      const data = raw.replace(/[^A-Za-z0-9_-]/g, "");
+      const sh = h[1] === "s" ? await unpackShare(data) : decodePayload(data);
       if (!sh || !sh.s || !Array.isArray(sh.s.oils)) throw 0;
       return sh;
-    } catch (e) { toast("That share link couldn't be read."); return null; }
+    } catch (e) {
+      toast("That share link couldn't be read. It may have been cut off; try copying the whole link into the address bar.");
+      return null;
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);
