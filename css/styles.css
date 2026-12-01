@@ -290,6 +290,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .check-row input { accent-color: var(--accent); width: 16px; height: 16px; }
 .share-row { display: flex; gap: 8px; }
 .share-row input { flex: 1; font-size: 0.82rem; color: var(--muted); }
+.share-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; min-height: 28px; }
 .warn-text { color: var(--warn); margin-top: 10px; }
 #incoming-dialog p { margin: 0 0 8px; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; opacity: 0; pointer-events: none; transition: all 0.2s; font-size: 0.9rem; z-index: 50; }
