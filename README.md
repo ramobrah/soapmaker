@@ -13,10 +13,27 @@ A lye calculator for cold process, hot process and liquid soap. It's plain HTML,
 - **Quality range bars** for hardness, cleansing, conditioning, bubbly, creamy, iodine and INS, plus a fatty acid profile. Hover an oil to see it on its own as a marker on each bar.
 - **Recipe checks:** warnings for percentages that don't add to 100%, low or negative superfat, very strong or weak lye solutions, high-lauric recipes, rancidity (DOS) risk, too much castor, beeswax or fragrance, and qualities outside their ranges. The panel turns green, amber or red to match the most serious finding.
 - **Saved recipes** in the browser (open, duplicate, delete). The current recipe is also autosaved.
+- **Photos:** add pictures to a recipe (in process, fresh from the mold, cut, cured) with a stage and caption, and click to view full size. Photos are resized on the way in and stored in the browser's IndexedDB with the saved recipe; adding the first photo saves the recipe automatically. They aren't included in share links, but they are included in *Back up everything* (untick *Include photos* for a smaller file). My recipes shows a thumbnail and photo count for each recipe. Photos with *Print* ticked appear on the printed batch sheet with their stage, caption and date, so you can add pictures later and reprint for a recipe book.
 - **Back up / restore:** in My recipes, *Back up everything* downloads one file with all your recipes, custom oils and fragrance blends. *Restore from backup* adds them to any browser without deleting what's there, so you can also use it to move your library to another device.
 - **Share links:** the whole recipe is compressed into the URL (typically 200–400 characters), so there's no server or account. On phones, *Send…* hands the link straight to Messages, Mail or other apps. Older, longer links still open. Notes are left out unless you tick *Include my notes*. If someone opens a shared link while they have unsaved work, Soapmaker asks first: save theirs then open, open without saving, or keep theirs.
 - **JSON export/import** and a **printable batch sheet** with weighing checkboxes and cure dates.
 - Dark mode and a phone-friendly layout.
+
+## Featured recipes ("Recipes to try")
+
+The **Recipes to try** button lists every recipe file in the `featured/` folder. Five starters are included (Classic Castile, Olive & Coconut 70/30, Everyday Palm-Free, Old-Fashioned Lard, Liquid Soap Paste). Anyone visiting the site can open them.
+
+**To add one of your own:**
+
+1. Open the recipe in Soapmaker on your GitHub Pages site and add any photos you want to show (only photos with *Print* ticked are included).
+2. Click **Share**, open **Site owner: feature this recipe on your site**, type a short description, and click **Download featured files**. You'll get `your-recipe.json` plus a `.jpg` for each photo.
+3. On GitHub, open the `featured` folder of the repo, choose **Add file → Upload files**, drag in the downloaded files, and commit.
+
+It appears in the list a minute or two later. **To remove one**, delete its `.json` file (and its photos) from the `featured` folder. **To change the order**, edit the `"order"` number in each file (lower numbers come first).
+
+Photos in featured recipes are hosted on your site, so they also travel with share links. Everything in the repo is public. Soapmaker re-saves photos when you add them, which removes hidden location (GPS) data.
+
+On GitHub Pages, the list of files comes from GitHub, so nothing else needs editing. (On other hosts, add a `featured/index.json` listing the file names, e.g. `["classic-castile.json", "my-bar.json"]`.)
 
 ## Run it locally
 
@@ -42,7 +59,9 @@ Double-click `index.html`. That's all.
 |---|---|
 | `js/oils.js` | Oil database: SAP (KOH, mg/g), iodine, INS, fatty acids. Edit or add oils here. |
 | `js/calc.js` | Calculation and warning logic only, with no page code. Also loads in Node for testing. |
-| `js/app.js` | Page wiring: picker, table, bars, saving, sharing, printing. |
+| `js/app.js` | Page wiring: picker, table, bars, saving, sharing, printing, featured recipes. |
+| `js/photos.js` | Photo storage (IndexedDB) and resizing. |
+| `featured/` | Featured recipes (`.json`) and their photos (`.jpg`). |
 | `css/styles.css` | Styles, including dark mode and the print sheet. |
 
 ### How the math works

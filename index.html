@@ -16,6 +16,7 @@
       </div>
       <div class="header-actions">
         <button type="button" id="btn-new" class="btn ghost">New</button>
+        <button type="button" id="btn-featured" class="btn ghost">Recipes to try</button>
         <button type="button" id="btn-library" class="btn ghost">My recipes</button>
         <button type="button" id="btn-share" class="btn ghost">Share</button>
         <button type="button" id="btn-print" class="btn">Print batch sheet</button>
@@ -222,6 +223,17 @@
       </div>
     </section>
 
+    <!-- 5. Photos -->
+    <section class="card photos-card" aria-label="Photos">
+      <div class="card-head">
+        <h2>Photos <span class="muted small" id="photo-count"></span></h2>
+        <label class="btn small file-btn" id="photo-add-btn">+ Add photos<input type="file" id="photo-file" accept="image/*" multiple hidden></label>
+      </div>
+      <div class="photo-grid" id="photo-grid"></div>
+      <p class="empty" id="photo-empty">No photos yet. Add pictures of this batch: in the pot, fresh out of the mold, cut, or cured. On a phone you can take one with the camera.</p>
+      <p class="muted small photo-note" id="photo-note">Photos you add are kept in this browser with your saved recipe and aren't included in share links; use <em>Back up everything</em> in My recipes to keep them safe or move them to another device. Photos marked <em>From the recipe</em> live on the site, so they travel with share links.</p>
+    </section>
+
     <p class="safety">
         <strong>Safety:</strong> wear goggles and gloves, add lye to water (never water to lye), work in a ventilated area,
         and keep children and pets away. SAP values are typical figures; natural oils vary. Double-check any recipe before you make it.
@@ -244,6 +256,7 @@
       <p class="muted small">Recipes are saved in this browser only. Clearing browser data deletes them, so back up now and then. A backup file includes your recipes, custom oils and saved fragrance blends; restoring it adds them to this browser (on any device) without deleting anything already here.</p>
       <div class="row-actions backup-actions">
         <button type="button" id="btn-backup" class="btn small">Back up everything</button>
+        <label class="check-row inline"><input type="checkbox" id="backup-photos" checked> Include photos</label>
         <label class="btn ghost small file-btn">Restore from backup<input type="file" id="restore-file" accept="application/json,.json" hidden></label>
       </div>
       <ul class="library" id="library-list"></ul>
@@ -300,6 +313,26 @@
         <button type="button" class="btn ghost small" id="share-native" hidden>Send…</button>
       </div>
       <p class="small warn-text" id="share-local" hidden>You're using a copy of Soapmaker on your computer, so this link only works on this computer. Share from the GitHub Pages version instead.</p>
+      <details class="feature-owner">
+        <summary>Site owner: feature this recipe on your site</summary>
+        <p class="small">Adds this recipe to <em>Recipes to try</em> for everyone who visits. This downloads the recipe file plus any photos ticked <em>Print</em>. Upload them to the <code>featured</code> folder of your repo on GitHub. To remove a featured recipe later, delete its files from that folder. Notes are included only if <em>Include my notes</em> is ticked above.</p>
+        <label class="field"><span>Short description (shown in the list)</span>
+          <input type="text" id="feat-desc" maxlength="300" placeholder="e.g. My go-to lavender bar: hard, creamy, cures in 5 weeks"></label>
+        <button type="button" class="btn small" id="btn-feature-dl">Download featured files</button>
+        <p class="small feat-result" id="feat-result" hidden></p>
+      </details>
+    </form>
+  </dialog>
+
+  <!-- Featured recipes -->
+  <dialog id="featured-dialog">
+    <form method="dialog" class="dialog-body">
+      <div class="card-head">
+        <h2>Recipes to try</h2>
+        <button class="btn ghost small" value="close">Close</button>
+      </div>
+      <p class="muted small">Tested starting points. Opening one loads it into the calculator; you can change it and save your own version.</p>
+      <ul class="featured-list" id="featured-list"></ul>
     </form>
   </dialog>
 
@@ -316,13 +349,25 @@
     </form>
   </dialog>
 
+  <!-- Photo viewer -->
+  <dialog id="photo-viewer" class="photo-viewer">
+    <div class="pv-body">
+      <button type="button" class="pv-close" id="pv-close" aria-label="Close">×</button>
+      <button type="button" class="pv-nav pv-prev" id="pv-prev" aria-label="Previous photo">‹</button>
+      <img id="pv-img" alt="">
+      <button type="button" class="pv-nav pv-next" id="pv-next" aria-label="Next photo">›</button>
+      <div class="pv-caption" id="pv-caption"></div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Print-only batch sheet -->
-  <section id="print-sheet" aria-hidden="true"></section>
+  <section id="print-sheet" aria-hidden="true"><div id="print-main"></div><div id="print-photos"></div></section>
 
   <script src="js/oils.js"></script>
   <script src="js/calc.js"></script>
+  <script src="js/photos.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
