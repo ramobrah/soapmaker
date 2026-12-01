@@ -1,0 +1,53 @@
+{
+  "app": "soapmaker-featured",
+  "v": 1,
+  "order": 3,
+  "name": "Everyday Palm-Free Bar",
+  "description": "A balanced all-purpose bar without palm oil. Shea and cocoa butter add hardness and creamy lather; castor boosts the bubbles. Cure 4–6 weeks.",
+  "author": "Omar Harb",
+  "recipe": {
+    "units": "g",
+    "totalOil": 1000,
+    "inputMode": "pct",
+    "naohShare": 100,
+    "naohPurity": 100,
+    "kohPurity": 90,
+    "superfat": 5,
+    "waterMode": "pct",
+    "waterPct": 33,
+    "lyeConc": 33,
+    "waterRatio": 2,
+    "fragrancePct": 0,
+    "notes": "",
+    "fragrances": [],
+    "name": "Everyday Palm-Free Bar",
+    "oils": [
+      {
+        "id": "olive",
+        "pct": 40
+      },
+      {
+        "id": "coconut-76",
+        "pct": 25
+      },
+      {
+        "id": "shea",
+        "pct": 15
+      },
+      {
+        "id": "cocoa",
+        "pct": 10
+      },
+      {
+        "id": "castor",
+        "pct": 5
+      },
+      {
+        "id": "sweet-almond",
+        "pct": 5
+      }
+    ]
+  },
+  "customOils": [],
+  "photos": []
+}

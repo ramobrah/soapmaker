@@ -1,0 +1,45 @@
+{
+  "app": "soapmaker-featured",
+  "v": 1,
+  "order": 4,
+  "name": "Old-Fashioned Lard Bar",
+  "description": "A traditional hard, long-lasting bar with a dense, creamy lather. Lard is inexpensive and very forgiving for beginners. Cure 4–6 weeks.",
+  "author": "Omar Harb",
+  "recipe": {
+    "units": "g",
+    "totalOil": 1000,
+    "inputMode": "pct",
+    "naohShare": 100,
+    "naohPurity": 100,
+    "kohPurity": 90,
+    "superfat": 5,
+    "waterMode": "pct",
+    "waterPct": 33,
+    "lyeConc": 33,
+    "waterRatio": 2,
+    "fragrancePct": 0,
+    "notes": "",
+    "fragrances": [],
+    "name": "Old-Fashioned Lard Bar",
+    "oils": [
+      {
+        "id": "lard",
+        "pct": 65
+      },
+      {
+        "id": "coconut-76",
+        "pct": 20
+      },
+      {
+        "id": "olive",
+        "pct": 10
+      },
+      {
+        "id": "castor",
+        "pct": 5
+      }
+    ]
+  },
+  "customOils": [],
+  "photos": []
+}

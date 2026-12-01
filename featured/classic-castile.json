@@ -1,0 +1,33 @@
+{
+  "app": "soapmaker-featured",
+  "v": 1,
+  "order": 1,
+  "name": "Classic Castile",
+  "description": "100% olive oil. Very gentle and mild, with a low, creamy lather. Soft at first: give it a long cure (6 months or more) to firm up and lose its slippery feel.",
+  "author": "Omar Harb",
+  "recipe": {
+    "units": "g",
+    "totalOil": 1000,
+    "inputMode": "pct",
+    "naohShare": 100,
+    "naohPurity": 100,
+    "kohPurity": 90,
+    "superfat": 5,
+    "waterMode": "conc",
+    "waterPct": 33,
+    "lyeConc": 35,
+    "waterRatio": 2,
+    "fragrancePct": 0,
+    "notes": "",
+    "fragrances": [],
+    "name": "Classic Castile",
+    "oils": [
+      {
+        "id": "olive",
+        "pct": 100
+      }
+    ]
+  },
+  "customOils": [],
+  "photos": []
+}

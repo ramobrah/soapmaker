@@ -1,0 +1,41 @@
+{
+  "app": "soapmaker-featured",
+  "v": 1,
+  "order": 5,
+  "name": "Liquid Soap Paste (KOH)",
+  "description": "Makes a soft paste for liquid soap using potassium hydroxide (90% pure). Cook it hot-process style until clear, then dilute the paste with about 2–3 times its weight of hot distilled water to the thickness you like.",
+  "author": "Omar Harb",
+  "recipe": {
+    "units": "g",
+    "totalOil": 1000,
+    "inputMode": "pct",
+    "naohShare": 0,
+    "naohPurity": 100,
+    "kohPurity": 90,
+    "superfat": 3,
+    "waterMode": "ratio",
+    "waterPct": 33,
+    "lyeConc": 33,
+    "waterRatio": 3,
+    "fragrancePct": 0,
+    "notes": "",
+    "fragrances": [],
+    "name": "Liquid Soap Paste (KOH)",
+    "oils": [
+      {
+        "id": "olive",
+        "pct": 50
+      },
+      {
+        "id": "coconut-76",
+        "pct": 30
+      },
+      {
+        "id": "castor",
+        "pct": 20
+      }
+    ]
+  },
+  "customOils": [],
+  "photos": []
+}
