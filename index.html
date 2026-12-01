@@ -136,7 +136,12 @@
           <div class="table-scroll recipe-scroll">
             <table class="recipe-table">
               <thead>
-                <tr><th>Oil</th><th class="num">%</th><th class="num">Weight (<span class="unit-label">g</span>)</th><th></th></tr>
+                <tr>
+                  <th><button type="button" class="th-sort" data-table="oils" data-key="name" title="Sort A–Z">Oil <span class="sort-ind"></span></button></th>
+                  <th class="num"><button type="button" class="th-sort" data-table="oils" data-key="amount" title="Sort by amount">% <span class="sort-ind"></span></button></th>
+                  <th class="num"><button type="button" class="th-sort" data-table="oils" data-key="amount" title="Sort by amount">Weight (<span class="unit-label">g</span>) <span class="sort-ind"></span></button></th>
+                  <th></th>
+                </tr>
               </thead>
               <tbody id="recipe-body"></tbody>
             </table>
@@ -181,11 +186,11 @@
           <table class="recipe-table blend-table">
             <thead>
               <tr>
-                <th>Fragrance / essential oil</th>
-                <th>Type</th>
-                <th class="num">Weight (<span class="unit-label">g</span>)</th>
-                <th class="num">% of blend</th>
-                <th class="num">% of oils</th>
+                <th><button type="button" class="th-sort" data-table="blend" data-key="name" title="Sort A–Z">Fragrance / essential oil <span class="sort-ind"></span></button></th>
+                <th><button type="button" class="th-sort" data-table="blend" data-key="type" title="Sort by type">Type <span class="sort-ind"></span></button></th>
+                <th class="num"><button type="button" class="th-sort" data-table="blend" data-key="amount" title="Sort by amount">Weight (<span class="unit-label">g</span>) <span class="sort-ind"></span></button></th>
+                <th class="num"><button type="button" class="th-sort" data-table="blend" data-key="amount" title="Sort by amount">% of blend <span class="sort-ind"></span></button></th>
+                <th class="num"><button type="button" class="th-sort" data-table="blend" data-key="amount" title="Sort by amount">% of oils <span class="sort-ind"></span></button></th>
                 <th class="num" title="Maximum skin-safe usage for soap, as % of oils, from your supplier or IFRA sheet">Max %</th>
                 <th></th>
               </tr>
