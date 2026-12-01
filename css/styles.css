@@ -370,23 +370,37 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 }
 
 /* Print: only the batch sheet */
-#print-sheet { display: none; }
+/* Printed batch sheet. Styles apply whenever the sheet is visible: when printing, and briefly
+   off-screen while Soapmaker measures it to keep the recipe on page 1. */
+#print-sheet { display: none; color: #000; background: #fff; font: 10pt/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#print-sheet.measuring { display: block; position: absolute; left: -10000px; top: 0; width: 7.25in; }
+#print-sheet h1 { font-size: 17pt; margin: 0 0 2pt; }
+#print-sheet h3 { font-size: 9.5pt; margin: 9pt 0 3pt; text-transform: uppercase; letter-spacing: 0.04em; }
+#print-sheet .ps-meta { font-size: 9pt; color: #333; }
+#print-sheet .ps-dim { color: #555; font-size: 8.5pt; }
+#print-sheet table { width: 100%; border-collapse: collapse; }
+#print-sheet td, #print-sheet th { border-bottom: 1px solid #bbb; padding: 2.5pt 5pt; text-align: left; vertical-align: top; }
+#print-sheet th { font-size: 8.5pt; }
+#print-sheet .ps-total td { font-weight: 600; border-bottom: 0; }
+#print-sheet .num { text-align: right; white-space: nowrap; }
+#print-sheet .check { width: 14pt; }
+#print-sheet .box { display: inline-block; width: 9pt; height: 9pt; border: 1px solid #000; vertical-align: -1pt; }
+#print-sheet .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14pt; }
+#print-sheet .ps-notes { display: flex; flex-direction: column; }
+#print-sheet .notes-box { border: 1px solid #999; min-height: 70pt; flex: 1; padding: 5pt; white-space: pre-wrap; }
+#print-photos { break-before: page; page-break-before: always; }
+#print-photos:empty { display: none; }
+#print-photos h3 { margin-top: 0; }
+#print-photos .pp-row, #print-photos .pp-first { break-inside: avoid; page-break-inside: avoid; }
+#print-photos .pp-row { display: block; margin-bottom: 12pt; font-size: 0; }
+#print-photos figure { display: inline-block; vertical-align: top; width: 48.5%; margin: 0; font-size: 9pt; }
+#print-photos figure + figure { margin-left: 3%; }
+#print-photos img { width: 100%; height: 2.6in; object-fit: cover; display: block; border: 1px solid #ccc; }
+#print-photos figcaption { color: #333; margin-top: 3pt; }
+
+@page { margin: 0.5in; }
 @media print {
-  body { background: #fff; color: #000; font-size: 11pt; }
+  body { background: #fff; }
   .site-header, main, .site-footer, dialog, .toast { display: none !important; }
-  #print-sheet { display: block; padding: 0; }
-  #print-sheet h1 { font-size: 18pt; margin-bottom: 2pt; }
-  #print-sheet h3 { font-size: 11pt; margin: 14pt 0 4pt; text-transform: uppercase; letter-spacing: 0.04em; }
-  #print-sheet table { width: 100%; border-collapse: collapse; }
-  #print-sheet td, #print-sheet th { border-bottom: 1px solid #bbb; padding: 4pt 6pt; text-align: left; }
-  #print-sheet .num { text-align: right; }
-  #print-sheet .check { width: 18pt; }
-  #print-sheet .box { display: inline-block; width: 10pt; height: 10pt; border: 1px solid #000; }
-  #print-sheet .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16pt; }
-  #print-sheet .notes-box { border: 1px solid #999; min-height: 90pt; padding: 6pt; white-space: pre-wrap; }
-  #print-photos h3 { break-after: avoid; }
-  #print-photos .print-photo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt 14pt; }
-  #print-photos figure { margin: 0; break-inside: avoid; }
-  #print-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; border: 1px solid #ccc; }
-  #print-photos figcaption { font-size: 9pt; color: #333; margin-top: 3pt; }
+  #print-sheet { display: block; }
 }
