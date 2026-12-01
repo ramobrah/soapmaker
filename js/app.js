@@ -199,6 +199,7 @@
     const row = { id, pct: state.inputMode === "pct" ? +fmt(remaining, 1) : 0, wt: 0 };
     if (state.inputMode === "pct") row.wt = row.pct / 100 * C.num(state.totalOil);
     state.oils.push(row);
+    clearSort("oils");
     renderRecipe(); renderOilList(); changed();
     const inputs = $$("#recipe-body tr:last-child input:not([readonly])");
     if (inputs[0]) { inputs[0].focus(); inputs[0].select(); }
@@ -248,7 +249,7 @@
         changed();
       });
       tr.querySelector(".remove").addEventListener("click", () => {
-        state.oils.splice(i, 1); renderRecipe(); renderOilList(); changed();
+        state.oils.splice(i, 1); clearSort("oils"); renderRecipe(); renderOilList(); changed();
       });
       tr.addEventListener("mouseenter", () => showPreview(lookup(state.oils[i].id)));
       tr.addEventListener("mouseleave", () => showPreview(null));
@@ -320,7 +321,7 @@
       tr.querySelector(".b-type").addEventListener("change", e => { c.type = e.target.value; changed(); });
       tr.querySelector(".b-wt-in").addEventListener("input", e => { c.g = C.toGrams(Math.max(0, C.num(e.target.value)), state.units); changed(); });
       tr.querySelector(".b-max").addEventListener("input", e => { c.max = e.target.value === "" ? null : e.target.value; changed(); });
-      tr.querySelector(".remove").addEventListener("click", () => { state.fragrances.splice(i, 1); renderBlend(); changed(); });
+      tr.querySelector(".remove").addEventListener("click", () => { state.fragrances.splice(i, 1); clearSort("blend"); renderBlend(); changed(); });
     });
   }
 
@@ -376,6 +377,7 @@
       // The first component starts with the current total, so switching to a blend doesn't change the amount.
       const startG = state.fragrances.length ? 0 : +C.toGrams(lastResult ? lastResult.fragrance : 0, state.units).toFixed(3);
       state.fragrances.push({ name: "", type: "EO", g: startG, max: null });
+      clearSort("blend");
       renderBlend(); changed();
       const last = $$("#blend-body tr:last-child .b-name")[0];
       if (last) last.focus();
@@ -409,6 +411,58 @@
       }
       refreshBlendList();
     });
+  }
+
+  // ---------- sorting (one-time reorder; rows don't move while you type) ----------
+  const sortState = { oils: null, blend: null };   // { key, dir }
+
+  function sortTable(table, key) {
+    const prev = sortState[table];
+    // Amounts start largest-first; names and types start A–Z. Clicking the same column again flips it.
+    const firstDir = key === "amount" ? "desc" : "asc";
+    const dir = prev && prev.key === key ? (prev.dir === "asc" ? "desc" : "asc") : firstDir;
+    sortState[table] = { key, dir };
+    const sign = dir === "asc" ? 1 : -1;
+    const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+    if (table === "oils") {
+      const amt = r => state.inputMode === "wt" ? C.num(r.wt) : C.num(r.pct);
+      const name = r => (lookup(r.id) || { name: r.id }).name;
+      state.oils.sort((a, b) => key === "amount" ? sign * (amt(a) - amt(b)) || byName(name(a), name(b)) : sign * byName(name(a), name(b)));
+      renderRecipe();
+    } else {
+      state.fragrances.sort((a, b) => {
+        if (key === "amount") return sign * (C.num(a.g) - C.num(b.g)) || byName(a.name, b.name);
+        if (key === "type") return sign * byName(a.type, b.type) || byName(a.name, b.name);
+        return sign * byName(a.name || "~", b.name || "~");
+      });
+      renderBlend();
+    }
+    renderSortIndicators();
+    changed();
+  }
+
+  function renderSortIndicators() {
+    $$(".th-sort").forEach(btn => {
+      const st = sortState[btn.dataset.table];
+      const on = st && st.key === btn.dataset.key;
+      btn.classList.toggle("active", !!on);
+      btn.querySelector(".sort-ind").textContent = on ? (st.dir === "asc" ? "▲" : "▼") : "⇅";
+      btn.setAttribute("aria-sort", on ? (st.dir === "asc" ? "ascending" : "descending") : "none");
+    });
+  }
+
+  // Any edit that could change the order clears the arrow, so it never claims a stale sort.
+  function clearSort(table) {
+    if (sortState[table]) { sortState[table] = null; renderSortIndicators(); }
+  }
+
+  function bindSort() {
+    $$(".th-sort").forEach(btn => btn.addEventListener("click", () => sortTable(btn.dataset.table, btn.dataset.key)));
+    renderSortIndicators();
+    // Edits to amounts, names or rows mean the table may no longer be in sorted order.
+    $("#recipe-body").addEventListener("input", () => clearSort("oils"));
+    $("#blend-body").addEventListener("input", () => clearSort("blend"));
+    $("#blend-body").addEventListener("change", () => clearSort("blend"));
   }
 
   // ---------- results ----------
@@ -519,6 +573,7 @@
     state = Object.assign(DEFAULT_STATE(), s);
     state.oils = (state.oils || []).map(r => ({ id: r.id, pct: C.num(r.pct), wt: C.num(r.wt) }));
     state.fragrances = normFrags(state.fragrances, state);
+    sortState.oils = sortState.blend = null; if (document.querySelector(".th-sort")) renderSortIndicators();
     writeForm(); renderRecipe(); renderBlend(); renderOilList(); changed();
   }
 
@@ -886,7 +941,7 @@
 
   // ---------- init ----------
   function init() {
-    bindForm(); bindPicker(); bindBlend(); setupCustomOil(); refreshBlendList();
+    bindForm(); bindPicker(); bindBlend(); bindSort(); setupCustomOil(); refreshBlendList();
     $("#btn-save").addEventListener("click", saveRecipe);
     $("#btn-library").addEventListener("click", openLibrary);
     $("#btn-backup").addEventListener("click", backupAll);
