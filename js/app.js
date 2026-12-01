@@ -774,13 +774,18 @@
   function buildPrintPhotos() {
     revokeUrls(printUrls);
     const chosen = photoList.filter(p => p.print !== false);
-    $("#print-photos").innerHTML = chosen.length ? `<h3>Photos</h3><div class="print-photo-grid">${chosen.map(p => {
+    const figs = chosen.map(p => {
       let u;
       if (p.remote) u = p.url; else { u = URL.createObjectURL(p.full); printUrls.push(u); }
       const stage = (STAGES.find(x => x[0] === p.stage && p.stage) || [, ""])[1];
       const d = p.remote ? "" : fmtDate(p.takenAt || p.addedAt);
-      return `<figure><img src="${u}" alt=""><figcaption>${esc([stage, p.caption, d].filter(Boolean).join(" · "))}</figcaption></figure>`;
-    }).join("")}</div>` : "";
+      return `<figure><img src="${esc(u)}" alt=""><figcaption>${esc([stage, p.caption, d].filter(Boolean).join(" · "))}</figcaption></figure>`;
+    });
+    // Two photos per row; each row is kept whole so a photo is never split across pages.
+    const rowsHtml = [];
+    for (let i = 0; i < figs.length; i += 2) rowsHtml.push(`<div class="pp-row">${figs[i]}${figs[i + 1] || ""}</div>`);
+    $("#print-photos").innerHTML = chosen.length
+      ? `<div class="pp-first"><h3>Photos: ${esc(state.name || "Soap recipe")}</h3>${rowsHtml[0]}</div>${rowsHtml.slice(1).join("")}` : "";
   }
 
   // Photos belong to a saved recipe, so the first photo saves the recipe if needed.
@@ -1267,27 +1272,61 @@
     const line = (label, v) => `<tr><td class="check"><span class="box"></span></td><td>${label}</td><td class="num">${w(v)} ${u}</td><td class="num">${alt(v)}</td></tr>`;
     const lyeLines = (res.share > 0 ? line(`NaOH (${state.naohPurity}% pure)`, res.naoh) : "") + (res.share < 1 ? line(`KOH (${state.kohPurity}% pure)`, res.koh) : "");
     const q = C.QUALITIES.map(d => `<tr><td>${d.label}</td><td class="num">${fmt(res.q[d.key], 0)}</td><td class="num">${d.min}–${d.max}</td></tr>`).join("");
-    $("#print-main").innerHTML = `
-      <h1>${esc(state.name || "Soap recipe")}</h1>
-      <div>Printed ${new Date().toLocaleDateString()} · Superfat ${state.superfat}% · Lye ${state.naohShare}% NaOH / ${100 - state.naohShare}% KOH · Lye concentration ${fmt(res.conc, 1)}%</div>
-      <h3>Lye solution</h3>
-      <table>${lyeLines}${line("Water (distilled)", res.water)}</table>
+    const blendRows = res.fragrance > 0 ? (res.useBlend
+      ? res.blend.filter(b => b.wt > 0).map(b => line(`${esc(b.name || "Unnamed")} <span class="ps-dim">${b.type} · ${fmt(b.share * 100, 1)}% of blend</span>`, b.wt)).join("") +
+        `<tr class="ps-total"><td></td><td>Blend total</td><td class="num">${w(res.fragrance)} ${u}</td><td class="num">${alt(res.fragrance)}</td></tr>`
+      : line("Fragrance / essential oil", res.fragrance)) : "";
+    $("#print-main").innerHTML = `<div class="ps-inner">
+      <div class="ps-head">
+        <h1>${esc(state.name || "Soap recipe")}</h1>
+        <div class="ps-meta">Printed ${new Date().toLocaleDateString()} · Superfat ${state.superfat}% · Lye ${state.naohShare}% NaOH / ${100 - state.naohShare}% KOH · Lye concentration ${fmt(res.conc, 1)}% · Water : lye ${fmt(res.ratio, 2)} : 1</div>
+      </div>
+      <div class="cols">
+        <section><h3>Lye solution</h3><table>${lyeLines}${line("Water (distilled)", res.water)}</table></section>
+        <section><h3>Batch</h3><table class="ps-plain">
+          <tr><td>Total batch</td><td class="num">${w(res.batch)} ${u} <span class="ps-dim">(${alt(res.batch)})</span></td></tr>
+          <tr><td>Date made</td><td></td></tr><tr><td>Unmold date</td><td></td></tr><tr><td>Ready (cure ~4–6 weeks)</td><td></td></tr>
+        </table></section>
+      </div>
       <h3>Oils (${w(res.oilTotal)} ${u})</h3>
       <table><tr><th></th><th>Oil</th><th class="num">%</th><th class="num">Weight</th><th class="num"></th></tr>${rows}</table>
-      ${res.fragrance > 0 ? `<h3>At trace: fragrance (${fmt(res.fragPct, 2) * 1}% of oils)</h3><table>${
-        res.useBlend
-          ? res.blend.filter(b => b.wt > 0).map(b => line(`${esc(b.name || "Unnamed")} (${b.type}, ${fmt(b.share * 100, 1)}% of blend)`, b.wt)).join("") +
-            `<tr><td></td><td><em>Blend total</em></td><td class="num">${w(res.fragrance)} ${u}</td><td class="num">${alt(res.fragrance)}</td></tr>`
-          : line("Fragrance / essential oil", res.fragrance)
-      }</table>` : ""}
+      ${blendRows ? `<h3>At trace: fragrance (${fmt(res.fragPct, 2) * 1}% of oils)</h3><table>${blendRows}</table>` : ""}
       <div class="cols">
-        <div><h3>Qualities</h3><table>${q}</table></div>
-        <div><h3>Batch</h3><table>
-          <tr><td>Total batch</td><td class="num">${w(res.batch)} ${u}</td></tr>
-          <tr><td>Date made</td><td></td></tr><tr><td>Unmold date</td><td></td></tr><tr><td>Ready (cure ~4–6 weeks)</td><td></td></tr>
-        </table></div>
-      </div>
-      <h3>Notes</h3><div class="notes-box">${esc(state.notes || "")}</div>`;
+        <section><h3>Qualities</h3><table class="ps-plain">${q}</table></section>
+        <section class="ps-notes"><h3>Notes</h3><div class="notes-box">${esc(state.notes || "")}</div></section>
+      </div></div>`;
+    fitPrintPage();
+  }
+
+  // Keep the recipe on page 1: measure it at print width and, if it's too tall, shrink just the
+  // recipe part to fit. Sized for Letter or A4 with 0.5-inch margins (the narrower/shorter of the two).
+  function fitPrintPage() {
+    const sheet = $("#print-sheet"), main = $("#print-main"), inner = main.querySelector(".ps-inner");
+    const inch = 96, W = 7.25 * inch, availH = 9.8 * inch;   // fits Letter or A4 with 0.5-inch margins
+    Object.assign(inner.style, { transform: "", width: "", transformOrigin: "" });
+    Object.assign(main.style, { height: "", overflow: "" });
+    sheet.classList.add("measuring");
+    try {
+      let h = inner.offsetHeight;
+      if (h <= availH) return;
+      // Lay the recipe out wider, then scale it down to the page width. Wider layout means fewer
+      // wrapped lines, so settle on a scale in a few passes.
+      let scale = availH / h;
+      for (let i = 0; i < 5; i++) {
+        inner.style.width = (W / scale) + "px";
+        h = inner.offsetHeight;
+        const next = Math.min(1, availH / h);
+        if (Math.abs(next - scale) < 0.005) { scale = next; break; }
+        scale = next;
+      }
+      scale = Math.max(0.55, Math.floor(scale * 100) / 100);
+      inner.style.width = (W / scale) + "px";
+      inner.style.transformOrigin = "top left";
+      inner.style.transform = `scale(${scale})`;
+      main.style.height = Math.ceil(inner.offsetHeight * scale) + "px";
+      main.style.overflow = "hidden";
+      main.dataset.scale = scale;
+    } finally { sheet.classList.remove("measuring"); }
   }
 
   // ---------- init ----------
